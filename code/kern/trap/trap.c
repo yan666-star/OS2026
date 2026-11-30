@@ -15,6 +15,7 @@
 #include <syscall.h>
 
 #define TICK_NUM 100
+#define TIME_SLICE_TICKS 10
 
 static void print_ticks()
 {
@@ -93,7 +94,7 @@ void print_regs(struct pushregs *gpr)
 
 extern struct mm_struct *check_mm_struct;
 
-// lab3: interrupt and exception handlers.
+// 依赖 Lab3 的中断分发、定时器重装与指令长度判断，补充 Lab5 的调度请求。
 void interrupt_handler(struct trapframe *tf) {
     /* Keep the shutdown threshold local to this module's implementation. */
     enum { SHUTDOWN_AFTER = 10 };
@@ -120,6 +121,11 @@ void interrupt_handler(struct trapframe *tf) {
         case IRQ_S_TIMER:
             clock_set_next_event();
             ticks++;
+            // At 100 Hz, request a round-robin switch every 100 ms.
+            // A timer tick is shorter than a useful user execution time slice.
+            if (current != NULL && ticks % TIME_SLICE_TICKS == 0) {
+                current->need_resched = 1;
+            }
             if (ticks % TICK_NUM == 0) {
                 print_ticks();
                 reports++;
@@ -165,6 +171,19 @@ void exception_handler(struct trapframe *tf) {
         case CAUSE_USER_ECALL:
             tf->epc += 4;
             syscall();
+            break;
+        case CAUSE_FETCH_ACCESS:
+        case CAUSE_LOAD_ACCESS:
+        case CAUSE_STORE_ACCESS:
+        case CAUSE_FETCH_PAGE_FAULT:
+        case CAUSE_LOAD_PAGE_FAULT:
+        case CAUSE_STORE_PAGE_FAULT:
+            print_trapframe(tf);
+            if (!trap_in_kernel(tf) && current != NULL) {
+                // User segments are eagerly mapped; a fault is not recoverable.
+                do_exit(-E_KILLED);
+            }
+            panic("unhandled kernel memory fault.\n");
             break;
         case CAUSE_ILLEGAL_INSTRUCTION:
         case CAUSE_BREAKPOINT: {

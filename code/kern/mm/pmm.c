@@ -417,7 +417,55 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
     }
 }
 
-//lab5 function3 YOUR CODE
+// lab5 function3: copy user mappings, or explicitly share their physical pages.
+// 依赖 Lab4 的 get_pte/page_insert 及物理页引用计数，扩展用户页复制。
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
+{
+    assert(start % PGSIZE == 0 && end % PGSIZE == 0);
+    assert(USER_ACCESS(start, end));
+    assert(to != NULL && from != NULL && to != from);
+
+    while (start < end)
+    {
+        pte_t *ptep = get_pte(from, start, 0);
+        if (ptep == NULL)
+        {
+            // An absent lowest-level table covers the remainder of this 2 MiB.
+            start = ROUNDDOWN(start + PTSIZE, PTSIZE);
+            continue;
+        }
+        if (*ptep & PTE_V)
+        {
+            struct Page *page = pte2page(*ptep);
+            uint32_t perm = *ptep & (PTE_R | PTE_W | PTE_X | PTE_U |
+                                     PTE_G | PTE_A | PTE_D | PTE_SOFT);
+            if (!share)
+            {
+                struct Page *copy = alloc_page();
+                if (copy == NULL)
+                {
+                    return -E_NO_MEM;
+                }
+                memcpy(page2kva(copy), page2kva(page), PGSIZE);
+                copy->pra_vaddr = start;
+                page = copy;
+            }
+
+            int ret = page_insert(to, page, start, perm);
+            if (ret != 0)
+            {
+                if (!share)
+                {
+                    free_page(page);
+                }
+                // The caller owns earlier mappings and their page tables.
+                return ret;
+            }
+        }
+        start += PGSIZE;
+    }
+    return 0;
+}
 
 // pgdir_alloc_page - call alloc_page & page_insert functions to
 //                  - allocate a page size memory & setup an addr map

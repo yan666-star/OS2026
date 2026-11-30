@@ -231,9 +231,34 @@ int mm_map(struct mm_struct *mm, uintptr_t addr, size_t len, uint32_t vm_flags,
     return 0;
 }
 
-//lab5 function3 YOUR CODE
+// lab5 function3: duplicate VMAs and their resident pages for an ordinary fork.
+int dup_mmap(struct mm_struct *to, struct mm_struct *from)
+{
+    assert(to != NULL && from != NULL && to != from);
+    assert(to->pgdir != NULL && from->pgdir != NULL);
+    assert(list_empty(&to->mmap_list));
 
-
+    list_entry_t *list = &from->mmap_list;
+    for (list_entry_t *le = list_next(list); le != list; le = list_next(le))
+    {
+        struct vma_struct *vma = le2vma(le, list_link);
+        struct vma_struct *copy = vma_create(vma->vm_start, vma->vm_end,
+                                              vma->vm_flags);
+        if (copy == NULL)
+        {
+            return -E_NO_MEM;
+        }
+        // Register the range before copying so exit_mmap can undo partial work.
+        insert_vma_struct(to, copy);
+        int ret = copy_range(to->pgdir, from->pgdir, vma->vm_start,
+                             vma->vm_end, 0);
+        if (ret != 0)
+        {
+            return ret;
+        }
+    }
+    return 0;
+}
 
 void exit_mmap(struct mm_struct *mm)
 {

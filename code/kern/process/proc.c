@@ -264,14 +264,104 @@ put_pgdir(struct mm_struct *mm)
     free_page(kva2page(mm->pgdir));
 }
 
-//lab5 function4 YOUR CODE
+// lab5 function4: process exit, deferred reclamation and orphan adoption.
 // do_exit - called by sys_exit
 //   1. call exit_mmap & put_pgdir & mm_destroy to free the almost all memory space of process
 //   2. set process' state as PROC_ZOMBIE, then call wakeup_proc(parent) to ask parent reclaim itself.
 //   3. call scheduler to switch to other process
 int do_exit(int error_code)
 {
-    panic("process exit!!.\n");
+    if (current == idleproc || current == initproc)
+    {
+        panic("idleproc/initproc cannot exit.\n");
+    }
+
+    struct mm_struct *mm = current->mm;
+    if (mm != NULL)
+    {
+        // Never free a page table while the CPU is still using it.
+        lsatp(boot_pgdir_pa);
+        flush_tlb();
+        current->pgdir = boot_pgdir_pa;
+        current->mm = NULL;
+        if (mm_count_dec(mm) == 0)
+        {
+            exit_mmap(mm);
+            put_pgdir(mm);
+            mm_destroy(mm);
+        }
+    }
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    {
+        current->exit_code = error_code;
+        current->wait_state = 0;
+        current->state = PROC_ZOMBIE;
+        struct proc_struct *parent = current->parent;
+        if (parent->wait_state == WT_CHILD)
+        {
+            wakeup_proc(parent);
+        }
+
+        // init becomes the parent of both living and zombie children.
+        while (current->cptr != NULL)
+        {
+            struct proc_struct *child = current->cptr;
+            current->cptr = child->optr;
+            if (current->cptr != NULL)
+            {
+                current->cptr->yptr = NULL;
+            }
+            child->parent = initproc;
+            child->yptr = NULL;
+            child->optr = initproc->cptr;
+            if (initproc->cptr != NULL)
+            {
+                initproc->cptr->yptr = child;
+            }
+            initproc->cptr = child;
+            if (child->state == PROC_ZOMBIE && initproc->wait_state == WT_CHILD)
+            {
+                wakeup_proc(initproc);
+            }
+        }
+        // Keep the PCB, kernel stack and PID links until do_wait reaps us.
+        schedule();
+    }
+    local_intr_restore(intr_flag);
+    panic("do_exit returned after scheduling a zombie.\n");
+}
+
+int do_yield(void)
+{
+    current->need_resched = 1;
+    return 0;
+}
+
+int do_kill(int pid)
+{
+    int ret = -E_INVAL;
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    {
+        struct proc_struct *proc = find_proc(pid);
+        if (proc != NULL && proc != idleproc && proc != initproc)
+        {
+            ret = -E_KILLED;
+            if (!(proc->flags & PF_EXITING) && proc->state != PROC_ZOMBIE)
+            {
+                proc->flags |= PF_EXITING;
+                if (proc->state == PROC_SLEEPING && (proc->wait_state & WT_INTERRUPTED))
+                {
+                    wakeup_proc(proc);
+                }
+                ret = 0;
+            }
+        }
+    }
+    local_intr_restore(intr_flag);
+    return ret;
 }
 
 #define __KERNEL_EXECVE(name, binary, size) ({           \
@@ -591,6 +681,7 @@ init_main(void *arg)
 {
     /* Preserve the Lab 4 kernel-thread startup path. */
     cprintf("this initproc, pid = %d, name = \"%s\"\n", current->pid, get_proc_name(current));
+    kmalloc_trim();
     size_t free_pages_before = nr_free_pages();
     int pid = kernel_thread(user_main, NULL, 0);
     if (pid < 0)
@@ -608,6 +699,7 @@ init_main(void *arg)
     }
     assert(current == initproc && current->cptr == NULL && nr_process == 2);
     cprintf("all user-mode processes have quit.\n");
+    kmalloc_trim();
     if (nr_free_pages() == free_pages_before)
     {
         cprintf("init check memory pass.\n");
@@ -645,12 +737,45 @@ alloc_proc(void)
     return proc;
 }
 
-//lab5 function3 YOUR CODE update copy_mm
+// lab5 function3: share CLONE_VM or duplicate the complete user address space.
 static int
 copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
-    (void)clone_flags;
-    (void)proc;
+    struct mm_struct *old_mm = current->mm;
+    if (old_mm == NULL)
+    {
+        // alloc_proc already selected the boot page table for kernel threads.
+        return 0;
+    }
+
+    struct mm_struct *mm = old_mm;
+    if (!(clone_flags & CLONE_VM))
+    {
+        mm = mm_create();
+        if (mm == NULL)
+        {
+            return -E_NO_MEM;
+        }
+        int ret = setup_pgdir(mm);
+        if (ret != 0)
+        {
+            mm_destroy(mm);
+            return ret;
+        }
+        lock_mm(old_mm);
+        ret = dup_mmap(mm, old_mm);
+        unlock_mm(old_mm);
+        if (ret != 0)
+        {
+            exit_mmap(mm);
+            put_pgdir(mm);
+            mm_destroy(mm);
+            return ret;
+        }
+    }
+    mm_count_inc(mm);
+    proc->mm = mm;
+    proc->pgdir = PADDR(mm->pgdir);
     return 0;
 }
 
@@ -673,7 +798,8 @@ copy_thread(struct proc_struct *proc, uintptr_t esp, struct trapframe *tf)
     proc->context.sp = (uintptr_t)proc->tf;
 }
 
-//lab5 function3 YOUR CODE
+// lab5 function3: prepare privately, then publish the child atomically.
+// 依赖 Lab4 的 PCB/内核栈/copy_thread 创建路径，接入 Lab5 的 mm 和父子链。
 int
 do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
 {

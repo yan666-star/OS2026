@@ -34,6 +34,10 @@ GDB		:= $(GCCPREFIX)gdb
 
 CC		:= $(GCCPREFIX)gcc
 CFLAGS  := -mcmodel=medany -O2 -std=gnu99 -Wno-unused
+# Newer GCC versions require the CSR and fence.i extensions explicitly.
+RISCV_ARCH ?= rv64imac_zicsr_zifencei
+RISCV_ABI  ?= lp64
+CFLAGS  += -march=$(RISCV_ARCH) -mabi=$(RISCV_ABI)
 CFLAGS	+= -fno-builtin -Wall -nostdinc $(DEFS)
 CFLAGS	+= -fno-stack-protector -ffunction-sections -fdata-sections
 CFLAGS	+= -g
@@ -110,6 +114,9 @@ USRCDIR		+= user
 ULIBDIR		+= user/libs
 
 UCFLAGS		+= $(addprefix -I,$(UINCLUDE))
+# Keep arithmetic exception probes as real target instructions. In particular,
+# GCC must not fold the divzero program's 1 / zero into a range comparison.
+UCFLAGS         += -fnon-call-exceptions
 USER_BINS	:=
 
 $(call add_files_cc,$(call listf_cc,$(ULIBDIR)),ulibs,$(UCFLAGS))

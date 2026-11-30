@@ -3,7 +3,8 @@
 #include <default_pmm.h>
 #include <stdio.h>
 
-// lab2: Best-Fit physical page allocator.
+// 依赖 Lab2 best_fit_pmm.c 已实现的 Best-Fit 分配、分裂与相邻块合并。
+// Lab4 已将该算法接入 default_pmm_manager，Lab5 继续沿用此接口。
 static free_area_t free_area;
 
 #define free_list (free_area.free_list)
@@ -125,7 +126,8 @@ best_fit_nr_free_pages(void) {
 }
 
 const struct pmm_manager default_pmm_manager = {
-    .name = "best_fit_pmm_manager",
+    // This Best-Fit implementation is the configured default PMM for Lab5.
+    .name = "default_pmm_manager",
     .init = best_fit_init,
     .init_memmap = best_fit_init_memmap,
     .alloc_pages = best_fit_alloc_pages,

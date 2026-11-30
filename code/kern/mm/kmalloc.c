@@ -293,6 +293,65 @@ void kfree(void *block)
 	return;
 }
 
+// Return only whole pages proven free by SLOB's actual free-block list.
+// Adjacent arena pages may have coalesced into one block, so keep both
+// unaligned ends and unlink every reclaimed header before freeing its page.
+size_t
+kmalloc_trim(void)
+{
+	bool intr_flag;
+	size_t released = 0;
+	local_intr_save(intr_flag);
+
+	// The permanent sentinel also provides a cursor that can never be reclaimed.
+	slobfree = &arena;
+	slob_t *prev = &arena, *block = arena.next;
+	while (block != &arena)
+	{
+		slob_t *next = block->next;
+		uintptr_t begin = (uintptr_t)block;
+		uintptr_t end = begin + (size_t)block->units * SLOB_UNIT;
+		uintptr_t first = ROUNDUP(begin, PAGE_SIZE);
+		uintptr_t last = ROUNDDOWN(end, PAGE_SIZE);
+		if (first >= last)
+		{
+			prev = block;
+			block = next;
+			continue;
+		}
+
+		slob_t *tail = NULL;
+		if (last < end)
+		{
+			tail = (slob_t *)last;
+			tail->units = (end - last) / SLOB_UNIT;
+			tail->next = next;
+		}
+		if (begin < first)
+		{
+			block->units = (first - begin) / SLOB_UNIT;
+			block->next = tail != NULL ? tail : next;
+			prev = tail != NULL ? tail : block;
+		}
+		else
+		{
+			prev->next = tail != NULL ? tail : next;
+			if (tail != NULL)
+			{
+				prev = tail;
+			}
+		}
+
+		size_t count = (last - first) / PAGE_SIZE;
+		free_pages(kva2page((void *)first), count);
+		released += count;
+		block = next;
+	}
+
+	local_intr_restore(intr_flag);
+	return released;
+}
+
 unsigned int ksize(const void *block)
 {
 	bigblock_t *bb;
