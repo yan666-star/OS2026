@@ -10,6 +10,9 @@
 #include <stdio.h>
 #include <trap.h>
 #include <vmm.h>
+#include <error.h>
+#include <sched.h>
+#include <syscall.h>
 
 #define TICK_NUM 100
 
@@ -36,13 +39,19 @@ void idt_init(void)
     set_csr(sstatus, SSTATUS_SUM);
 }
 
+/* trap_in_kernel - test if trap happened in kernel */
+bool trap_in_kernel(struct trapframe *tf)
+{
+    return (tf->status & SSTATUS_SPP) != 0;
+}
+
 void print_trapframe(struct trapframe *tf)
 {
     cprintf("trapframe at %p\n", tf);
     print_regs(&tf->gpr);
     cprintf("  status   0x%08x\n", tf->status);
     cprintf("  epc      0x%08x\n", tf->epc);
-    cprintf("  badvaddr 0x%08x\n", tf->badvaddr);
+    cprintf("  tval     0x%08x\n", tf->tval);
     cprintf("  cause    0x%08x\n", tf->cause);
 }
 
@@ -150,8 +159,13 @@ void interrupt_handler(struct trapframe *tf) {
     }
 }
 
+//lab5 function1 2413777 update exception_handler
 void exception_handler(struct trapframe *tf) {
     switch (tf->cause) {
+        case CAUSE_USER_ECALL:
+            tf->epc += 4;
+            syscall();
+            break;
         case CAUSE_ILLEGAL_INSTRUCTION:
         case CAUSE_BREAKPOINT: {
             if (tf->cause == CAUSE_ILLEGAL_INSTRUCTION) {
@@ -171,15 +185,8 @@ void exception_handler(struct trapframe *tf) {
     }
 }
 
-/* *
- * trap - handles or dispatches an exception/interrupt. if and when trap()
- * returns,
- * the code in kern/trap/trapentry.S restores the old CPU state saved in the
- * trapframe and then uses the iret instruction to return from the exception.
- * */
-void trap(struct trapframe *tf)
+static inline void trap_dispatch(struct trapframe *tf)
 {
-    // dispatch based on what type of trap occurred
     if ((intptr_t)tf->cause < 0)
     {
         // interrupts
@@ -189,5 +196,42 @@ void trap(struct trapframe *tf)
     {
         // exceptions
         exception_handler(tf);
+    }
+}
+
+/* *
+ * trap - handles or dispatches an exception/interrupt. if and when trap() returns,
+ * the code in kern/trap/trapentry.S restores the old CPU state saved in the
+ * trapframe and then uses the sret instruction to return from the exception.
+ * */
+void trap(struct trapframe *tf)
+{
+    // dispatch based on what type of trap occurred
+    //    cputs("some trap");
+    if (current == NULL)
+    {
+        trap_dispatch(tf);
+    }
+    else
+    {
+        struct trapframe *otf = current->tf;
+        current->tf = tf;
+
+        bool in_kernel = trap_in_kernel(tf);
+
+        trap_dispatch(tf);
+
+        current->tf = otf;
+        if (!in_kernel)
+        {
+            if (current->flags & PF_EXITING)
+            {
+                do_exit(-E_KILLED);
+            }
+            if (current->need_resched)
+            {
+                schedule();
+            }
+        }
     }
 }

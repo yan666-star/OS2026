@@ -346,6 +346,104 @@ void tlb_invalidate(pde_t *pgdir, uintptr_t la)
     asm volatile("sfence.vma %0" : : "r"(la) : "memory");
 }
 
+void unmap_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
+{
+    assert(start % PGSIZE == 0 && end % PGSIZE == 0);
+    assert(USER_ACCESS(start, end));
+
+    while (start < end)
+    {
+        if (get_pte(pgdir, start, 0) == NULL)
+        {
+            start = ROUNDDOWN(start + PTSIZE, PTSIZE);
+            continue;
+        }
+        page_remove(pgdir, start);
+        start += PGSIZE;
+    }
+}
+
+static bool page_table_empty(const pte_t *table)
+{
+    for (size_t i = 0; i < NPTEENTRY; i++)
+    {
+        if (table[i] & PTE_V)
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
+{
+    assert(start % PGSIZE == 0 && end % PGSIZE == 0);
+    assert(USER_ACCESS(start, end));
+
+    for (uintptr_t root_start = ROUNDDOWN(start, PDSIZE);
+         root_start < end; root_start += PDSIZE)
+    {
+        pde_t *root = &pgdir[PDX1(root_start)];
+        if (!(*root & PTE_V))
+        {
+            continue;
+        }
+        pde_t *directory = KADDR(PDE_ADDR(*root));
+        uintptr_t table_start = ROUNDDOWN(start, PTSIZE);
+        if (table_start < root_start)
+        {
+            table_start = root_start;
+        }
+        for (; table_start < end && table_start < root_start + PDSIZE;
+             table_start += PTSIZE)
+        {
+            pde_t *entry = &directory[PDX0(table_start)];
+            if ((*entry & PTE_V) && page_table_empty(KADDR(PDE_ADDR(*entry))))
+            {
+                struct Page *table = pde2page(*entry);
+                *entry = 0;
+                flush_tlb();
+                free_page(table);
+            }
+        }
+        // Other VMAs may still occupy page tables in this directory.
+        if (page_table_empty(directory))
+        {
+            struct Page *table = pde2page(*root);
+            *root = 0;
+            flush_tlb();
+            free_page(table);
+        }
+    }
+}
+
+//lab5 function3 YOUR CODE
+
+// pgdir_alloc_page - call alloc_page & page_insert functions to
+//                  - allocate a page size memory & setup an addr map
+//                  - pa<->la with linear address la and the PDT pgdir
+struct Page *pgdir_alloc_page(pde_t *pgdir, uintptr_t la, uint32_t perm)
+{
+    struct Page *page = alloc_page();
+    if (page != NULL)
+    {
+        if (page_insert(pgdir, page, la, perm) != 0)
+        {
+            free_page(page);
+            return NULL;
+        }
+        // swap_map_swappable(check_mm_struct, la, page, 0);
+        page->pra_vaddr = la;
+        assert(page_ref(page) == 1);
+        // cprintf("get No. %d  page: pra_vaddr %x, pra_link.prev %x,
+        // pra_link_next %x in pgdir_alloc_page\n", (page-pages),
+        // page->pra_vaddr,page->pra_page_link.prev,
+        // page->pra_page_link.next);
+    }
+
+    return page;
+}
+
 static void check_alloc_page(void)
 {
     pmm_manager->check();

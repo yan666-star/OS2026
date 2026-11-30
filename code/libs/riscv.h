@@ -242,9 +242,10 @@
 #define barrier() __asm__ __volatile__("fence" ::: "memory")
 
 static inline void
-lsatp(unsigned int pgdir)
+lsatp(unsigned long pgdir)
 {
-  write_csr(satp, SATP32_MODE | (pgdir >> RISCV_PGSHIFT));
+  write_csr(satp, (unsigned long)SATP_MODE_SV39 << 60 |
+                  (pgdir >> RISCV_PGSHIFT));
 }
 
 #endif

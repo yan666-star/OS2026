@@ -51,6 +51,7 @@
 #define PGSIZE          4096                    // bytes mapped by a page
 #define PGSHIFT         12                      // log2(PGSIZE)
 #define PTSIZE          (PGSIZE * NPTEENTRY)    // bytes mapped by a page directory entry
+#define PDSIZE          (PTSIZE * NPDEENTRY)  // bytes covered by a top-level entry
 #define PTSHIFT         21                      // log2(PTSIZE)
 
 #define PTXSHIFT        12                      // offset of PTX in a linear address
