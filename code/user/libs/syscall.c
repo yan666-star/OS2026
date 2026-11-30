@@ -71,3 +71,8 @@ sys_pgdir(void) {
     return syscall(SYS_pgdir);
 }
 
+int
+sys_cow_poke(uintptr_t addr, int64_t value) {
+    return syscall(SYS_cow_poke, addr, value);
+}
+

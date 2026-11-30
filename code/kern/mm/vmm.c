@@ -231,7 +231,7 @@ int mm_map(struct mm_struct *mm, uintptr_t addr, size_t len, uint32_t vm_flags,
     return 0;
 }
 
-// lab5 function3: duplicate VMAs and their resident pages for an ordinary fork.
+// lab5 function3: duplicate VMAs and share their physical pages copy-on-write.
 int dup_mmap(struct mm_struct *to, struct mm_struct *from)
 {
     assert(to != NULL && from != NULL && to != from);
@@ -251,13 +251,97 @@ int dup_mmap(struct mm_struct *to, struct mm_struct *from)
         // Register the range before copying so exit_mmap can undo partial work.
         insert_vma_struct(to, copy);
         int ret = copy_range(to->pgdir, from->pgdir, vma->vm_start,
-                             vma->vm_end, 0);
+                             vma->vm_end, 1);
         if (ret != 0)
         {
             return ret;
         }
     }
     return 0;
+}
+
+/*
+ * Break a copy-on-write mapping for the faulting address.
+ *
+ * The page is shared with at least one other address space when ref > 1,
+ * so a private copy is required.  If this is the last mapping, the page can
+ * be made writable in place.
+ */
+static int cow_break(struct mm_struct *mm, uintptr_t la, pte_t *ptep)
+{
+    struct Page *old_page = pte2page(*ptep);
+
+    if (page_ref(old_page) <= 0)
+    {
+        return -E_INVAL;
+    }
+
+    /*
+     * Preserve the original read/execute/user bits, but drop the software
+     * COW marker and grant write permission to this mapping.
+     */
+    uint32_t perm = (*ptep & (PTE_R | PTE_X | PTE_U |
+                              PTE_G | PTE_A | PTE_D)) | PTE_W;
+
+    if (page_ref(old_page) == 1)
+    {
+        return page_insert(mm->pgdir, old_page, la, perm);
+    }
+
+    struct Page *new_page = alloc_page();
+    if (new_page == NULL)
+    {
+        return -E_NO_MEM;
+    }
+
+    memcpy(page2kva(new_page), page2kva(old_page), PGSIZE);
+    new_page->pra_vaddr = la;
+
+    int ret = page_insert(mm->pgdir, new_page, la, perm);
+    if (ret != 0)
+    {
+        free_page(new_page);
+    }
+
+    return ret;
+}
+
+/*
+ * The current lab uses eager user mappings, so an absent PTE is not a
+ * demand-paging event.  This handler only resolves write faults on COW PTE.
+ */
+int do_pgfault(struct mm_struct *mm, uint32_t error_code, uintptr_t addr)
+{
+    if (mm == NULL)
+    {
+        return -E_INVAL;
+    }
+
+    struct vma_struct *vma = find_vma(mm, addr);
+    if (vma == NULL || addr < vma->vm_start || addr >= vma->vm_end)
+    {
+        return -E_INVAL;
+    }
+
+    bool write = (error_code == CAUSE_STORE_PAGE_FAULT);
+    if (write && !(vma->vm_flags & VM_WRITE))
+    {
+        return -E_INVAL;
+    }
+
+    uintptr_t la = ROUNDDOWN(addr, PGSIZE);
+    pte_t *ptep = get_pte(mm->pgdir, la, 0);
+    if (ptep == NULL || !(*ptep & PTE_V))
+    {
+        return -E_INVAL;
+    }
+
+    if (!write || !(*ptep & PTE_COW))
+    {
+        return -E_INVAL;
+    }
+
+    return cow_break(mm, la, ptep);
 }
 
 void exit_mmap(struct mm_struct *mm)

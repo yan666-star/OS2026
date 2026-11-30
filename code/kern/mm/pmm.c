@@ -439,7 +439,45 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
             struct Page *page = pte2page(*ptep);
             uint32_t perm = *ptep & (PTE_R | PTE_W | PTE_X | PTE_U |
                                      PTE_G | PTE_A | PTE_D | PTE_SOFT);
-            if (!share)
+
+            if (share)
+            {
+                /*
+                 * A writable page, or a page that is already copy-on-write,
+                 * must remain read-only in both address spaces.  Otherwise a
+                 * write by either process would modify the other's page.
+                 */
+                bool cow = (perm & (PTE_W | PTE_COW)) != 0;
+                if (cow)
+                {
+                    perm = (perm & ~PTE_W) | PTE_COW;
+                }
+
+                int ret = page_insert(to, page, start, perm);
+                if (ret != 0)
+                {
+                    // The caller owns earlier mappings and their page tables.
+                    return ret;
+                }
+
+                /*
+                 * Downgrade the parent mapping only after the child mapping
+                 * has been published.  The old writable TLB entry must be
+                 * invalidated, or the parent can bypass COW with a stale
+                 * translation.
+                 */
+                if (cow && (*ptep & PTE_W))
+                {
+                    *ptep = (*ptep & ~PTE_W) | PTE_COW;
+
+                    /*
+                     * 清写位后必须失效 TLB。若保留旧的 writable TLB 项，
+                     * 父进程可能绕过 COW 直接改写共享物理页。
+                     */
+                    tlb_invalidate(from, start);
+                }
+            }
+            else
             {
                 struct Page *copy = alloc_page();
                 if (copy == NULL)
@@ -449,17 +487,13 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
                 memcpy(page2kva(copy), page2kva(page), PGSIZE);
                 copy->pra_vaddr = start;
                 page = copy;
-            }
 
-            int ret = page_insert(to, page, start, perm);
-            if (ret != 0)
-            {
-                if (!share)
+                int ret = page_insert(to, page, start, perm);
+                if (ret != 0)
                 {
                     free_page(page);
+                    return ret;
                 }
-                // The caller owns earlier mappings and their page tables.
-                return ret;
             }
         }
         start += PGSIZE;

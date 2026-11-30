@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <pmm.h>
 #include <assert.h>
+#include <riscv.h>
 
 //lab5 function1 2413777
 #include <error.h>
@@ -138,6 +139,53 @@ static int sys_pgdir(uint64_t arg[])
     return 0;
 }
 
+/*
+ * Test-only path for the Dirty COW experiment.
+ *
+ * The fixed version first breaks a COW mapping through do_pgfault() and then
+ * writes the process's private page.  COW_DEMO_VULN deliberately writes the
+ * physical page behind the PTE without breaking COW, simulating a kernel
+ * write path such as /proc/self/mem that bypasses COW.
+ */
+static int sys_cow_poke(uint64_t arg[])
+{
+    struct mm_struct *mm = current->mm;
+    uintptr_t addr = (uintptr_t)arg[0];
+    int value = (int)arg[1];
+
+    if (mm == NULL || mm->pgdir == NULL ||
+        !user_mem_check(mm, addr, sizeof(unsigned char), 1))
+    {
+        return -E_INVAL;
+    }
+
+    uintptr_t la = ROUNDDOWN(addr, PGSIZE);
+    pte_t *ptep = get_pte(mm->pgdir, la, 0);
+    if (ptep == NULL || (*ptep & (PTE_V | PTE_U)) != (PTE_V | PTE_U))
+    {
+        return -E_INVAL;
+    }
+
+#ifndef COW_DEMO_VULN
+    if (*ptep & PTE_COW)
+    {
+        int ret = do_pgfault(mm, CAUSE_STORE_PAGE_FAULT, addr);
+        if (ret != 0)
+        {
+            return ret;
+        }
+        ptep = get_pte(mm->pgdir, la, 0);
+        if (ptep == NULL || !(*ptep & PTE_V))
+        {
+            return -E_INVAL;
+        }
+    }
+#endif
+
+    *(volatile unsigned char *)page2kva(pte2page(*ptep)) = (unsigned char)value;
+    return 0;
+}
+
 static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_exit]              sys_exit,
     [SYS_fork]              sys_fork,
@@ -148,6 +196,7 @@ static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_getpid]            sys_getpid,
     [SYS_putc]              sys_putc,
     [SYS_pgdir]             sys_pgdir,
+    [SYS_cow_poke]          sys_cow_poke,
 };
 
 #define NUM_SYSCALLS        ((sizeof(syscalls)) / (sizeof(syscalls[0])))

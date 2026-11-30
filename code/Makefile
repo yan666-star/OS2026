@@ -117,6 +117,9 @@ UCFLAGS		+= $(addprefix -I,$(UINCLUDE))
 # Keep arithmetic exception probes as real target instructions. In particular,
 # GCC must not fold the divzero program's 1 / zero into a range comparison.
 UCFLAGS         += -fnon-call-exceptions
+ifdef COW_DEMO_BUG
+UCFLAGS		+= -DCOW_DEMO_VULN
+endif
 USER_BINS	:=
 
 $(call add_files_cc,$(call listf_cc,$(ULIBDIR)),ulibs,$(UCFLAGS))
@@ -164,6 +167,9 @@ KSRCDIR		+= kern/init \
 			   kern/syscall
 
 KCFLAGS		+= $(addprefix -I,$(KINCLUDE))
+ifdef COW_DEMO_BUG
+KCFLAGS		+= -DCOW_DEMO_VULN
+endif
 
 $(call add_files_cc,$(call listf_cc,$(KSRCDIR)),kernel,$(KCFLAGS))
 

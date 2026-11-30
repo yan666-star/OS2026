@@ -175,15 +175,25 @@ void exception_handler(struct trapframe *tf) {
         case CAUSE_FETCH_ACCESS:
         case CAUSE_LOAD_ACCESS:
         case CAUSE_STORE_ACCESS:
+            print_trapframe(tf);
+            if (!trap_in_kernel(tf) && current != NULL) {
+                do_exit(-E_KILLED);
+            }
+            panic("unhandled kernel memory access fault.\n");
+            break;
         case CAUSE_FETCH_PAGE_FAULT:
         case CAUSE_LOAD_PAGE_FAULT:
         case CAUSE_STORE_PAGE_FAULT:
+            if (current != NULL && current->mm != NULL &&
+                do_pgfault(current->mm, tf->cause, tf->tval) == 0) {
+                // Retry the faulting instruction without advancing epc.
+                break;
+            }
             print_trapframe(tf);
             if (!trap_in_kernel(tf) && current != NULL) {
-                // User segments are eagerly mapped; a fault is not recoverable.
                 do_exit(-E_KILLED);
             }
-            panic("unhandled kernel memory fault.\n");
+            panic("unhandled kernel page fault.\n");
             break;
         case CAUSE_ILLEGAL_INSTRUCTION:
         case CAUSE_BREAKPOINT: {
