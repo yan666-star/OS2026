@@ -717,6 +717,7 @@ init_main(void *arg)
 }
 
 //LAB4 function2 2413777
+//lab6 function1-1 YOUR CODE update alloc_proc
 //lab5 function2 2413777 update alloc_proc
 
 static struct proc_struct *
@@ -951,4 +952,14 @@ proc_run(struct proc_struct *proc)
         switch_to(&prev->context, &proc->context);
     }
     local_intr_restore(intr_flag);
+}
+
+// For lab6, set the process's priority (bigger value will get more CPU time)
+void lab6_set_priority(uint32_t priority)
+{
+    cprintf("set priority to %d\n", priority);
+    if (priority == 0)
+        current->lab6_priority = 1;
+    else
+        current->lab6_priority = priority;
 }

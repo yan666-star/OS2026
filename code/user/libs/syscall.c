@@ -76,3 +76,13 @@ sys_cow_poke(uintptr_t addr, int64_t value) {
     return syscall(SYS_cow_poke, addr, value);
 }
 
+int
+sys_gettime(void) {
+    return syscall(SYS_gettime);
+}
+
+void
+sys_lab6_set_priority(uint64_t priority)
+{
+    syscall(SYS_lab6_set_priority, priority);
+}

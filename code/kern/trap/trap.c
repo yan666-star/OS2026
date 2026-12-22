@@ -11,6 +11,7 @@
 #include <trap.h>
 #include <vmm.h>
 #include <error.h>
+#include <proc.h>
 #include <sched.h>
 #include <syscall.h>
 
@@ -95,6 +96,7 @@ void print_regs(struct pushregs *gpr)
 extern struct mm_struct *check_mm_struct;
 
 // 依赖 Lab3 的中断分发、定时器重装与指令长度判断，补充 Lab5 的调度请求。
+//lab6 function1-2 YOUR CODE update interrupt_handler
 void interrupt_handler(struct trapframe *tf) {
     /* Keep the shutdown threshold local to this module's implementation. */
     enum { SHUTDOWN_AFTER = 10 };

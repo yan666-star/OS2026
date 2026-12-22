@@ -6,6 +6,7 @@
 #include <pmm.h>
 #include <assert.h>
 #include <riscv.h>
+#include <clock.h>
 
 //lab5 function1 2413777
 #include <error.h>
@@ -186,6 +187,15 @@ static int sys_cow_poke(uint64_t arg[])
     return 0;
 }
 
+static int sys_gettime(uint64_t arg[]){
+    return (int)ticks*10;
+}
+static int sys_lab6_set_priority(uint64_t arg[]){
+    uint64_t priority = (uint64_t)arg[0];
+    lab6_set_priority(priority);
+    return 0;
+}
+
 static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_exit]              sys_exit,
     [SYS_fork]              sys_fork,
@@ -196,6 +206,8 @@ static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_getpid]            sys_getpid,
     [SYS_putc]              sys_putc,
     [SYS_pgdir]             sys_pgdir,
+    [SYS_gettime]           sys_gettime,
+    [SYS_lab6_set_priority] sys_lab6_set_priority,
     [SYS_cow_poke]          sys_cow_poke,
 };
 
