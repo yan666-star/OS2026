@@ -16,7 +16,6 @@
 #include <syscall.h>
 
 #define TICK_NUM 100
-#define TIME_SLICE_TICKS 10
 
 static void print_ticks()
 {
@@ -96,7 +95,7 @@ void print_regs(struct pushregs *gpr)
 extern struct mm_struct *check_mm_struct;
 
 // 依赖 Lab3 的中断分发、定时器重装与指令长度判断，补充 Lab5 的调度请求。
-//lab6 function1-2 YOUR CODE update interrupt_handler
+//lab6 function1-2 2413777 update interrupt_handler
 void interrupt_handler(struct trapframe *tf) {
     /* Keep the shutdown threshold local to this module's implementation. */
     enum { SHUTDOWN_AFTER = 10 };
@@ -123,10 +122,8 @@ void interrupt_handler(struct trapframe *tf) {
         case IRQ_S_TIMER:
             clock_set_next_event();
             ticks++;
-            // At 100 Hz, request a round-robin switch every 100 ms.
-            // A timer tick is shorter than a useful user execution time slice.
-            if (current != NULL && ticks % TIME_SLICE_TICKS == 0) {
-                current->need_resched = 1;
+            if (current != NULL) {
+                sched_class_proc_tick(current);
             }
             if (ticks % TICK_NUM == 0) {
                 print_ticks();
