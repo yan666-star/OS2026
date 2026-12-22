@@ -20,10 +20,7 @@
 static void print_ticks()
 {
     cprintf("%d ticks\n", TICK_NUM);
-#ifdef DEBUG_GRADE
-    cprintf("End of Test.\n");
-    panic("EOT: kernel seems ok.");
-#endif
+    // Lab 6 priority runs for over 200 ticks. Keep the timer running.
 }
 
 /* idt_init - initialize IDT to each of the entry points in kern/trap/vectors.S
