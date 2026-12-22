@@ -717,8 +717,8 @@ init_main(void *arg)
 }
 
 //LAB4 function2 2413777
-//lab6 function1-1 YOUR CODE update alloc_proc
 //lab5 function2 2413777 update alloc_proc
+//lab6 function1-1 YOUR CODE update alloc_proc
 
 static struct proc_struct *
 alloc_proc(void)

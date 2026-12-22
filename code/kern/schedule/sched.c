@@ -84,8 +84,8 @@ void wakeup_proc(struct proc_struct *proc)
     local_intr_restore(intr_flag);
 }
 
-// TODO (lab6): replace the Lab 5 process scan with scheduler class operations.
 //LAB4 function3 2414010
+// TODO (lab6): replace the Lab 5 process scan with scheduler class operations.
 
 // schedule - choose a runnable process and give it the CPU.
 //
