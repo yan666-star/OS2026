@@ -741,6 +741,8 @@ alloc_proc(void)
         skew_heap_init(&proc->lab6_run_pool);
         proc->lab6_stride = 0;
         proc->lab6_priority = 1;
+        proc->lab6_burst = 0;
+        proc->lab6_enqueue_tick = 0;
     }
     return proc;
 }
@@ -825,6 +827,10 @@ do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
         return ret;
     }
     proc->parent = current;
+    /* Challenge 1: inherit the declared CPU burst so that SJF/SRTF/HRRN can
+     * order the child at enqueue time (before the child ever runs). */
+    proc->lab6_burst = current->lab6_burst;
+    proc->lab6_priority = current->lab6_priority;
     if ((ret = setup_kstack(proc)) != 0)
     {
         goto bad_fork_cleanup_proc;
@@ -969,4 +975,10 @@ void lab6_set_priority(uint32_t priority)
         current->lab6_priority = 1;
     else
         current->lab6_priority = priority;
+}
+
+// Challenge 1: set the estimated CPU burst of the calling process.
+void lab6_set_burst(uint32_t burst)
+{
+    current->lab6_burst = burst;
 }

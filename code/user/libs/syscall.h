@@ -12,5 +12,7 @@ int sys_pgdir(void);
 int sys_gettime(void);
 void sys_lab6_set_priority(uint64_t priority);
 int sys_cow_poke(uintptr_t addr, int64_t value);
+void sys_lab6_set_burst(uint32_t burst);
+int sys_sched_select(const char *name);
 
 #endif /* !__USER_LIBS_SYSCALL_H__ */

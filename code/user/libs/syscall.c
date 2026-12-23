@@ -86,3 +86,15 @@ sys_lab6_set_priority(uint64_t priority)
 {
     syscall(SYS_lab6_set_priority, priority);
 }
+
+void
+sys_lab6_set_burst(uint32_t burst)
+{
+    syscall(SYS_lab6_set_burst, burst);
+}
+
+int
+sys_sched_select(const char *name)
+{
+    return syscall(SYS_sched_select, name);
+}

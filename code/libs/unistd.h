@@ -22,6 +22,9 @@
 #define SYS_pgdir           31
 #define SYS_cow_poke        32
 
+#define SYS_lab6_set_burst    33
+#define SYS_sched_select      34
+
 #define SYS_lab6_set_priority 255
 
 /* SYS_fork flags */

@@ -56,3 +56,15 @@ lab6_setpriority(uint32_t priority)
 {
     sys_lab6_set_priority(priority);
 }
+
+void
+lab6_setburst(uint32_t burst)
+{
+    sys_lab6_set_burst(burst);
+}
+
+int
+sched_select(const char *name)
+{
+    return sys_sched_select(name);
+}

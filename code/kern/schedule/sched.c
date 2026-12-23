@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <default_sched.h>
+#include <string.h>
 
 // the list of timer
 static list_entry_t timer_list;
@@ -52,7 +53,21 @@ void sched_init(void)
 {
     list_init(&timer_list);
 
+#ifdef SCHED_ALGO_FIFO
+    sched_class = &fifo_sched_class;
+#elif defined(SCHED_ALGO_SJF)
+    sched_class = &sjf_sched_class;
+#elif defined(SCHED_ALGO_SRTF)
+    sched_class = &srtf_sched_class;
+#elif defined(SCHED_ALGO_PRIORITY)
+    sched_class = &priority_sched_class;
+#elif defined(SCHED_ALGO_HRRN)
+    sched_class = &hrrn_sched_class;
+#elif defined(SCHED_ALGO_RR)
     sched_class = &default_sched_class;
+#else
+    sched_class = &stride_sched_class;
+#endif
 
     rq = &__rq;
     rq->max_time_slice = MAX_TIME_SLICE;
@@ -113,4 +128,83 @@ void schedule(void)
         }
     }
     local_intr_restore(intr_flag);
+}
+
+/* Challenge 1: switch the active scheduler at runtime and migrate all ready
+ * processes from the old run-queue organization to the new one. */
+int
+sched_select_class(const char *name)
+{
+    if (strcmp(name, "bench") == 0)
+    {
+        sched_bench_run();
+        return 0;
+    }
+    struct sched_class *target = NULL;
+    if (strcmp(name, "RR") == 0)
+    {
+        target = &default_sched_class;
+    }
+    else if (strcmp(name, "stride") == 0)
+    {
+        target = &stride_sched_class;
+    }
+    else if (strcmp(name, "FIFO") == 0)
+    {
+        target = &fifo_sched_class;
+    }
+    else if (strcmp(name, "SJF") == 0)
+    {
+        target = &sjf_sched_class;
+    }
+    else if (strcmp(name, "SRTF") == 0)
+    {
+        target = &srtf_sched_class;
+    }
+    else if (strcmp(name, "PRIORITY") == 0)
+    {
+        target = &priority_sched_class;
+    }
+    else if (strcmp(name, "HRRN") == 0)
+    {
+        target = &hrrn_sched_class;
+    }
+    else
+    {
+        return -1;
+    }
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    {
+        struct proc_struct *migrated[64];
+        int n = 0;
+        struct proc_struct *p;
+        /* Drain the old run queue using the old policy. */
+        while ((p = sched_class_pick_next()) != NULL)
+        {
+            sched_class_dequeue(p);
+            p->time_slice = 0;
+            if (n < 64)
+            {
+                migrated[n++] = p;
+            }
+        }
+        /* Clear both link representations before inserting into the new one. */
+        for (int i = 0; i < n; i++)
+        {
+            skew_heap_init(&migrated[i]->lab6_run_pool);
+            list_init(&migrated[i]->run_link);
+        }
+        sched_class = target;
+        rq->max_time_slice = MAX_TIME_SLICE;
+        sched_class->init(rq);
+        for (int i = 0; i < n; i++)
+        {
+            sched_class_enqueue(migrated[i]);
+        }
+        cprintf("sched class: %s\n", sched_class->name);
+    }
+    local_intr_restore(intr_flag);
+    return 0;
 }

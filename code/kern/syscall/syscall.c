@@ -11,6 +11,7 @@
 //lab5 function1 2413777
 #include <error.h>
 #include <vmm.h>
+#include <default_sched.h>
 
 static bool syscall_user_range(uintptr_t start, size_t len, bool write)
 {
@@ -195,6 +196,18 @@ static int sys_lab6_set_priority(uint64_t arg[]){
     lab6_set_priority(priority);
     return 0;
 }
+static int sys_lab6_set_burst(uint64_t arg[]){
+    lab6_set_burst((uint32_t)arg[0]);
+    return 0;
+}
+static int sys_sched_select(uint64_t arg[]){
+    const char *name = (const char *)(uintptr_t)arg[0];
+    if (!user_mem_check(current->mm, (uintptr_t)name, PROC_NAME_LEN + 1, 0))
+    {
+        return -E_INVAL;
+    }
+    return sched_select_class(name);
+}
 
 static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_exit]              sys_exit,
@@ -209,6 +222,8 @@ static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_gettime]           sys_gettime,
     [SYS_lab6_set_priority] sys_lab6_set_priority,
     [SYS_cow_poke]          sys_cow_poke,
+    [SYS_lab6_set_burst]    sys_lab6_set_burst,
+    [SYS_sched_select]      sys_sched_select,
 };
 
 #define NUM_SYSCALLS        ((sizeof(syscalls)) / (sizeof(syscalls[0])))
