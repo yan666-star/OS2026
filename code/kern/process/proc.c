@@ -871,7 +871,7 @@ kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
     return do_fork(clone_flags | CLONE_VM, 0, &tf);
 }
 
-//lab5 function2 YOUR CODE
+//lab5 function2 2413777
 void
 proc_init(void)
 {
